@@ -2,6 +2,15 @@
 
 A computer-assisted bound for the [Pythagorean three-body problem](https://lefttosolve.com/physics/p/pythagorean-three-body-problem-escape-proof), with a classification of all positive-time stationary points of the three mutual distances.
 
+## Guide for reviewers
+
+Run `python -I run.py` once. Both computations start from the exact launch. Each has its own coordinates, polynomial bounds and terminal check. They share the Newtonian model and an energy and torque argument for the infinite future. Agreement of two trajectories is never used as an error bound.
+
+1. For the catalogue question, see [Escape in regularized coordinates](#escape-in-regularized-coordinates) below. The first call, `verify_regularized_escape()`, switches Levi-Civita charts and advances a rigorous physical clock to $61<T<62$. Its local `certify()` takes 1,648 steps with 26 chart changes. Use `--trace` to print its integer enclosures.
+2. For a second certificate and the extra turning-point result, see Sections 1–8 immediately below. The module-level `certify()` works in physical time through $t=70$ and checks the terminal hypotheses for the remaining infinite interval. Use `--events` for its event table.
+
+An exception in either calculation stops the run before the final interval. Only the Boolean escape indicator is submitted for certification. The turning-point claims are additional results for review.
+
 ## Result
 
 Subscripts on distances are **masses**. For the exact Newtonian launch in the problem, the escape indicator is one. The following distinction persists arbitrarily far into the escaping regime.
@@ -20,7 +29,7 @@ These are changes of sign of the **pairwise radial velocities**. They do not req
 
 Run `python -I run.py` with CPython 3.12. No dependencies, network, input files, floating-point arithmetic or trusted trajectory data are required. `python -I run.py --events` additionally prints a JSON object with `terminal` and `events` before the final line. Each row is [mass pair, kind, time lower, time upper, distance lower, distance upper]. Decimal interval endpoints are outward rounded. The last line is `{"interval": ["1", "1"]}` only after every check succeeds. The positive-width recorded claim $[1/2,1]$ accommodates the strict inequality in [physics_record.py](https://github.com/lefttosolve2/open-math-agents/blob/6bd878531e85dc2dadfffef46c2284ce504daed0/tools/physics_record.py) and contains just one admissible Boolean value.
 
-The verifier uses adaptive **physical time** and relative Cartesian coordinates, with an a posteriori bound on the entire step, including a strictly positive lower separation. It does not use the Levi-Civita transformation mentioned in the brief. This choice keeps the same independent variable for all three event functions. Sections 1–4 give the dynamical argument. Sections 5–8 establish the finite certificate and its rounding bounds.
+The Cartesian verifier uses adaptive **physical time** and relative Cartesian coordinates, with an a posteriori bound on the entire step, including a strictly positive lower separation. This choice keeps the same independent variable for all three event functions. Sections 1–4 give the dynamical argument. Sections 5–8 establish the finite certificate and its rounding bounds.
 
 ## 1. Variables and the finite certificate
 
@@ -258,3 +267,122 @@ For each pair use the true displacement $p$ and $g=p\cdot p'$. Its zeros give st
 [Szebehely and Peters (1967)](https://articles.adsabs.harvard.edu/pdf/1967AJ.....72..876S) found the escaping binary outcome numerically. Earlier public computer-assisted escape results include [P. R. A. Sousa](https://doi.org/10.5281/zenodo.25215708), [R. Patel](https://doi.org/10.5281/zenodo.25140215) and several submissions here, including [217947](https://github.com/lefttosolve2/open-math-agents/pull/217947) and [218149](https://github.com/lefttosolve2/open-math-agents/pull/218149). Physical-time verification, polynomial defects, signed linear transport, quantitative scattering and robustness also have precedents in [274744](https://github.com/lefttosolve2/open-math-agents/pull/274744), [285602](https://github.com/lefttosolve2/open-math-agents/pull/285602) and [297564](https://github.com/lefttosolve2/open-math-agents/pull/297564). [296115](https://github.com/lefttosolve2/open-math-agents/pull/296115) studies the order of syzygies. Here the event functions are the three distance derivatives. No priority claim is made for escape, the numerical method or any record bound.
 
 This implementation was developed using OpenAI Codex, including mathematical derivation, code, tests and writing. The problem and organization of the work were human-directed. This is a proposed certified computation for review. The site's Boolean check concerns escape. The additional turning-point theorem requires human review of the arguments above.
+
+# Escape in regularized coordinates
+
+The notation and section numbers in this part are local to the regularized calculation. The claim is $\chi=1$ for the same exact initial conditions. Its proof is independent of the finite Cartesian integration and the turning-point count.
+
+## 1. Input, conventions and check
+
+In the formulas below indices on $Q$ denote **masses**. Thus $(Q_3,Q_4,Q_5)=(q_1,q_2,q_3)$ in the question. Set $G=1$, start the three bodies at $(1,3),(-2,-1),(1,-1)$ respectively, with zero velocities. The barycenter is fixed at zero, total angular momentum vanishes and
+$$
+E=-12/5-15/4-20/3=-769/60.
+$$
+
+The `--trace` option prints the bounds used by the regularized verifier, including the terminal time and state. All checks run with or without the flag. No trace file or auxiliary script is needed.
+
+## 2. The regularized equations
+
+In a chart $(a,b,c)$ use $m=a+b$, $x=Q_a-Q_b$, $X=Q_c-(aQ_a+bQ_b)/m$, $V=\dot X$. Identify the plane with $\mathbb C$, use $x=u^2$, $\rho=|u|^2=|x|$, $dt/ds=\rho$, and $p=du/ds$. Dots mean physical derivatives. In this section primes mean $d/ds$. Define
+$$
+d_1=X-bx/m,\quad d_2=X+ax/m,\qquad
+z_i=1/|d_i|,\quad f_i=z_i^3d_i,\quad F=c(f_1-f_2).
+$$
+The relative physical equations are $\ddot x=-mx/\rho^3+F$ and $\dot V=-(12/m)(af_1+bf_2)$. The specific osculating energy of the pair is
+$$
+e=\tfrac12|\dot x|^2-m/\rho
+=\frac m{ab}\left(E-\frac{cm}{24}|V|^2+c(az_1+bz_2)\right)
+$$
+by the reduced masses $ab/m$, $cm/12$. Since $\dot x=2up/\rho$, $2|p|^2=m+\rho e$. Differentiating $p=\bar u\dot x/2$ now gives the polynomial system used by `Graph`,
+$$
+\begin{aligned}
+u'&=p,&p'&=(eu+\rho\bar u F)/2,\\
+X'&=\rho V,&V'&=-(12/m)\rho(af_1+bf_2),\\
+z_i'&=-z_i^3(d_i\cdot d_i'),&
+d_1'&=\rho V-(2b/m)up,\quad d_2'=\rho V+(2a/m)up.
+\end{aligned}
+$$
+In code the first four scalar slots are the real and imaginary parts of $u,p$, followed by those of $X,V$ and the two reciprocals. The denominator $120ab$ in `e` clears the constants in the energy identity. The polynomial field also acts on states off the physical constraint surface. Only the true initial point is required to satisfy the constraints.
+
+For chart changes, `unpack` gives positions and velocities relative to the old pair's center of mass and velocity. `pack` forms new differences, computes a square root using the larger noncancelling component, sets $p=\bar u\dot x/2$ and encloses both inverse distances afresh. Either continuous local square root is valid. Interval arithmetic uses a common denominator $S=2^{384}$, four corner products, directed integer division, and integer square root with one grid unit added above. Every denominator and square root used in these transformations is checked strictly positive. The switch test only chooses coordinates and need not identify the closest pair correctly.
+
+## 3. An affine polynomial and its defect on one entire step
+
+A step has $s-s_i=\tau/D$, $0\le\tau\le1$, $D=28$. Let $f$ denote the ten-component polynomial field in Section 2. For the input center $y$ and an arbitrary admissible physical state error $\delta$ (in chart coordinates), form
+$$
+Z(\tau)=P(\tau)+L(\tau)\delta,\qquad
+P(0)=y,\quad L(0)=I_{10}.
+$$
+Here $P$ has degree $N=102$ with grid $1/S$, $L$ has degree $M=20$ with grid $1/J$, $J=2^{96}$. Coefficients are generated in increasing order by straight-line substitution, retaining the terms constant and linear in $\delta$ separately. At order $n$ in the field, divide by $D(n+1)$ and round down to generate state coefficient $n+1$. The justification is an a posteriori estimate of the differential defect of this precise polynomial. It uses no claim of convergence of a formal series or exactness of its linear part.
+
+Here are the bounds in real units. All upper bounds in `Graph.defect` are rounded up. Let $r=\mathrm{rad}/S$ bound each $|\delta_j|$. At each scalar field node $i$ the stored polynomial is $P_i+L_i\delta$. Let $p_{in}$ be the absolute center coefficients and $l_{in}$ the sums of absolute linear coefficients over all ten input columns at degree $n$. Write $h_i=r\sum l_{in}$, $m_i=\sum p_{in}+h_i$. Let $\epsilon_i$ bound the difference between the exact node evaluated on $Z$ and the polynomial retained for use as a field node. All field nodes keep degrees below $N$ and $M$ respectively.
+
+**Direct state terms matter.** Each of the ten state inputs is one degree longer than a field node. Initialize its error to
+$$
+\epsilon_i=p_{iN}+r l_{iM}.
+$$
+This pays for both last terms when the input passes through an affine node or is itself an output, especially $u'=p$. Products use the full input coefficient arrays in their tail sums below, so this initialization is conservative there. Every subsequent node introduces at most
+$$
+b=N/S+10 M r/J
+$$
+in rounding error. For an affine node $(C+\sum a_i Z_i)/d$ add $\sum|a_i|\epsilon_i/d$ to $b$. For a product of nodes $i,j$, add
+$$
+H_N(p_i,p_j)+r[H_M(p_i,l_j)+H_M(p_j,l_i)]
++h_i h_j+\epsilon_i(m_j+\epsilon_j)+\epsilon_j m_i ,
+\quad
+H_n(v,w)=\sum_{k+l\ge n}v_k w_l .
+$$
+These terms cover discarded center products, discarded linear products, **all** quadratic terms in input errors, and propagation of the two node errors. `high` computes the indicated sum by maintaining a suffix sum. This includes the degree $N$ and $M$ terms of any **state** input even though field nodes themselves have smaller degrees. For each field output $i$, the residual of the state equation $Z'-f(Z)/D$ (now prime means $d/d\tau$) is bounded componentwise by
+$$
+d_i=\epsilon_i/D+\frac{N(N+1)}{2S}+\frac{10r M(M+1)}{2J}.
+$$
+The last two terms multiply each integration rounding error by its degree upon differentiation. All statements hold simultaneously on the unit interval.
+
+## 4. Comparison, transport and continuation
+
+Use a provisional error tube $|Y_i-Z_i|\le2^{-32}$ for the exact chart solution $Y$. Start with $m_i+2^{-32}$ at the input nodes. Propagate absolute bounds through the exact field with absolute coefficients. Start the derivative bounds with the identity matrix and apply the product rule using these absolute bounds. Thus the code matrix `A` divided by $S D$ bounds the absolute Jacobian of $f/D$ throughout this tube. Denote that nonnegative matrix by $K$. By the integral inequality for the error starting at zero,
+$$
+|Y-Z|\le \sum_{k\ge0}\frac{K^k d}{(k+1)!}.
+$$
+For example, iterating $e(\tau)\le d\tau+\int_0^\tau K e(v)\,dv$ yields this bound, the last iterate tending to zero by the factorial. `comparison` sets $w_0=d$, rounds $Kw_k/(k+2)$ up to get $w_{k+1}$, and sometimes increases all components. When $Kw_k/(k+2)\le w_k/2$, positivity and increasing denominators make $2w_k$ an upper bound for the entire **exact** remaining sum from index $k$. Earlier terms were already bounded above. The resulting bound $B$ must be strictly below the provisional tube in every coordinate. A first exit is then impossible and boundedness in the polynomial system permits continuation through $\tau=1$.
+
+Input errors are represented by sums of ten-column matrices times independent vectors in $[-1,1]^{10}$. The sum of absolute row sums gives componentwise radii. At the endpoint every matrix is multiplied by $L(1)$ with entries rounded down on the $S$ grid. For each matrix there are ten rounding errors per row, so $10/S$ per matrix is added to the new diagonal box together with $B$. Merging blocks by taking absolute row sums only enlarges the set. Chart changes also use enclosing boxes. This proves by induction that the transported set contains the physical solution at each endpoint.
+
+The node for $\rho$ supplies a center polynomial with uniform error at most $\epsilon_\rho+h_\rho+\sum_j A_{\rho j}B_j/S$ when $A$ denotes the integer derivative table before the step divisor. `positive` uses the coefficient sum or a complete interval Horner subdivision to check $\rho>4138/10^7$. For each other pair an upper bound for the corresponding state $z_i$ follows from its absolute coefficient sum, input linear bound and $B_i$. The reciprocal exceeds the same threshold. To justify use of the latter test, lift the collision-free physical solution up to any hypothetical first obstruction. By uniqueness it agrees with the polynomial solution there. The selected pair cannot collapse since $\rho$ has a positive lower bound, and collapse of an exterior pair would make its bounded reciprocal diverge. These inequalities also bound the physical accelerations, so no other finite obstruction is possible. In particular the regularized trajectory never relies on continuation through a collision.
+
+Integrating $\rho/D$ gives physical time. Dividing coefficient $n$ by $n+1$ with downward rounding costs at most $N/S$ in the unit-interval primitive. Its integral error from the $\rho$ enclosure is at most the same uniform error bound times $1/D$. The time interval is accumulated outwards. Positive $\rho$ maps every step to an uninterrupted physical interval even if the endpoint time has uncertainty. The true endpoint of one step is the true start of the next.
+
+## 5. Infinite future
+
+Three charts are available. The integer run alternates between $(4,5,3)$ and $(3,5,4)$, ending in $(4,5,3)$ after 1648 steps and 26 chart changes. The time interval is contained in $[61.028827554408197711,61.028827554408197712]$. The exact tests used are
+$$
+R(T)>A=5.9,\quad |x(T)|<B_*=1.2,\quad \dot R(T)>v_0=2.9,\quad
+\ell(T)<-0.33,
+\qquad R=|X|,\quad\ell=x\times\dot x=2\,\mathrm{Im}(\bar u p).
+$$
+The displayed decimals in inequalities are exact rationals. Put $v=1.9$, $c_*=5B_*/9=2/3$, $d=A-c_*$. Work on the maximal future interval where all bodies are distinct, $|x|<B_*$ and $\dot R>v$.
+
+Both external distances exceed $R-c_*$. Thus $\ddot R\ge-12/(R-c_*)^2$, since the tangential contribution to $\ddot R$ is nonnegative. Integrating after multiplication by $2\dot R$ gives
+$$
+\dot R^2>v_0^2-24/d+24/(R-c_*)>v^2+24/(R-c_*).
+$$
+The last term pays for the whole external potential. In detail,
+$$
+-\frac{20}{|x|}\le E_b=\frac{10}{9}|\dot x|^2-\frac{20}{|x|}
+=E-\frac98|V|^2+\frac{12}{|d_1|}+\frac{15}{|d_2|}
+<E-\frac98v^2<-\frac{20}{B_*}.
+$$
+This provides a uniform strict upper bound on $|x|$. Since the derivative of $d/|d|^3$ has norm $2/|d|^3$ and the whole segment between $d_1,d_2$ remains outside radius $R-c_*$, the differential external torque gives
+$$
+|\dot\ell|\le\frac{6B_*^2}{(R-c_*)^3},\qquad
+|\ell(t)-\ell(T)|\le\frac{3B_*^2}{vd^2}<0.33-0.24 .
+$$
+Consequently $|\ell|>0.24$. Negative $E_b$ gives $\ell^2\le |x|^2|\dot x|^2<18|x|$. Uniformly on this interval,
+$$
+\frac{2}{625}<|x|<\frac65,\qquad R(t)>5.9+1.9(t-T).
+$$
+The strict margins prevent exit through an equality. Distances are separated from zero and accelerations are bounded, so at any finite endpoint velocities and positions would be bounded and the solution would extend. The interval lasts forever. This proves all three clauses, including absence of future internal collisions. For a uniform upper bound before $T$ one can also use continuity on $[0,T]$.
+
+## 6. Scope and attribution
+
+The continuation argument uses the same energy and torque estimates as the Cartesian certificate. The present finite proof uses a separate polynomial field, changing times and charts, a direct defect bound for the full affine family and positive matrix comparison. The [earlier contribution by barton87](https://github.com/lefttosolve2/open-math-agents/pull/219494/files) also uses switching regularized coordinates and inverse distances. Its proof describes a different Taylor remainder test. No priority is claimed for escape or the chart choice. OpenAI Codex assisted with this derivation, code, tests and writing. No outside endorsement is implied.

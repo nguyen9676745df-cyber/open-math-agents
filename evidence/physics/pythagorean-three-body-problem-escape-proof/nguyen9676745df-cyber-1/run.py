@@ -365,5 +365,321 @@ def certify():
         print(json.dumps({'events':records,'terminal':evidence},default=str))
     print(json.dumps({'interval':['1','1']}))
 
+
+# Separate scopes prevent the two integer integrators from sharing state or scales.
+def verify_regularized_escape():
+    """Three moving Levi-Civita charts. Integer-only proof of escape.
+    No input files. Use --trace to record diagnostics before the final line.
+    """
+    from math import isqrt
+    from fractions import Fraction as Q
+    import sys,json
+
+    BITS,N,M,DIV=384,102,20,28
+    S=1<<BITS
+    J=1<<96
+    DIM=10
+    TUBE=S>>32
+    TRACE='--trace' in sys.argv
+    def check(b,*msg):
+        if not b: raise ArithmeticError(msg)
+    def ceil(a,b):
+        return -(-a//b)
+    def l1(a):
+        return sum(map(abs,a))
+    def norm(A):
+        return [sum(l1(x) for x in rows) for rows in zip(*A)]
+    def high(u,v,n):
+        # Absolute product majorant, degrees >= n, including unequal degrees.
+        b=sum(v[n+1:])
+        t=0
+        for i,a in enumerate(u):
+            if 0<=n-i<len(v): b+=v[n-i]
+            t+=a*b
+        return t
+    def emit(**kw):
+        if TRACE: print(json.dumps(kw,separators=(',',':')),flush=True)
+
+    # Straight-line program for the polynomial ODE. One state has 10 scalar entries.
+    class Graph:
+        def __init__(self,a,b,c):
+            self.ops=[]
+            def put(op):
+                self.ops.append(op)
+                return DIM+len(self.ops)-1
+            def mul(x,y):
+                return put((x,y,None,None))
+            def lin(*terms,d=1,const=0):
+                return put((None,d,terms,const))
+            def dot(r,s):
+                return lin((1,mul(r[0],s[0])),(1,mul(r[1],s[1])))
+            m=a+b
+            u,v,p,q,X,Y,U,V,z,w=range(DIM)
+            rho=dot((u,v),(u,v))
+            x=lin((1,mul(u,u)),(-1,mul(v,v)))
+            y=lin((2,mul(u,v)))
+            Xp=[mul(rho,i) for i in (U,V)]
+            xp=[lin((2,mul(u,p)),(-2,mul(v,q))),lin((2,mul(u,q)),(2,mul(v,p)))]
+            def outer(k,t):
+                r=[lin((m,i),(k,j),d=m) for i,j in ((X,x),(Y,y))]
+                rp=[lin((m,i),(k,j),d=m) for i,j in zip(Xp,xp)]
+                cube=mul(mul(t,t),t)
+                return [mul(cube,i) for i in r],lin((-1,mul(cube,dot(r,rp))))
+            L,zp=outer(-b,z)
+            R,wp=outer(a,w)
+            A,B=[lin((c,i),(-c,j)) for i,j in zip(L,R)]
+            Vp=[mul(rho,lin((-12*a,i),(-12*b,j),d=m)) for i,j in zip(L,R)]
+            e=lin((-5*c*m*m,dot((U,V),(U,V))),(120*m*c*a,z),(120*m*c*b,w),
+                  d=120*a*b,const=-1538*m)
+            f=dot((u,v),(A,B))
+            g=lin((1,mul(u,B)),(-1,mul(v,A)))
+            Pp=[lin((1,mul(e,i)),(1,mul(rho,j)),d=2) for i,j in ((u,f),(v,g))]
+            self.outputs=[p,q,*Pp,*Xp,*Vp,zp,wp]
+            self.rho=rho
+        def series(self,y):
+            # State through degree N, RHS through N-1. Same with M for tangents.
+            P=[[x] for x in y]+[[] for _ in self.ops]
+            L=[[[int(i==j)*J] if i<DIM else [] for j in range(DIM)] for i in range(len(P))]
+            for n in range(N):
+                for k,(i,j,terms,c) in enumerate(self.ops,DIM):
+                    if i is None:
+                        v=sum(a*P[r][n] for a,r in terms)+(0 if n else c*S)
+                        P[k].append(v//j)
+                        if n<M:
+                            for t,col in enumerate(L[k]):
+                                col.append(sum(a*L[r][t][n] for a,r in terms)//j)
+                    else:
+                        x,y0=P[i],P[j]
+                        P[k].append(sum(a*b for a,b in zip(x,y0[n::-1]))>>BITS)
+                        if n<M:
+                            xr=x[n::-1]
+                            yr=y0[n::-1]
+                            for col,z1,z2 in zip(L[k],L[i],L[j]):
+                                col.append((sum(a*b for a,b in zip(z1,yr))+
+                                            sum(a*b for a,b in zip(z2,xr)))>>BITS)
+                den=(n+1)*DIV
+                for k,r in enumerate(self.outputs):
+                    P[k].append(P[r][n]//den)
+                    if n<M:
+                        for col,l in zip(L[k],L[r]): col.append(l[n]//den)
+            return P,L
+        def defect(self,P,L,rad):
+            # Direct arithmetic on approximate states P+L*d at all real tau.
+            ap=[list(map(abs,x)) for x in P]
+            al=[[l1(v) for v in zip(*x)] for x in L]
+            h=[ceil(sum(v)*rad,J) for v in al]
+            mag=[sum(z)+e for z,e in zip(ap,h)]
+            # A state referenced by an affine node or used directly as an RHS
+            # loses its last center and linear coefficients. Include these even
+            # for product nodes, where high() already pays for them.
+            err=[ap[i][N]+ceil(al[i][M]*rad,J) for i in range(DIM)]
+            bound=[x+TUBE for x in mag[:DIM]]
+            A=[[S*int(i==j) for i in range(DIM)] for j in range(DIM)]
+            for k,(i,j,terms,c) in enumerate(self.ops,DIM):
+                if i is None:
+                    err.append(N+ceil(M*DIM*rad,J)+ceil(sum(abs(a)*err[r] for a,r in terms),j))
+                    bound.append(ceil(abs(c)*S+sum(abs(a)*bound[r] for a,r in terms),j))
+                    A.append([ceil(sum(abs(a)*A[r][t] for a,r in terms),j) for t in range(DIM)])
+                else:
+                    tail=high(ap[i],ap[j],N)
+                    tangent=high(ap[i],al[j],M)+high(ap[j],al[i],M)
+                    b=tail+ceil(tangent*rad,J)+h[i]*h[j]
+                    b+=err[i]*(mag[j]+err[j])+err[j]*mag[i]
+                    err.append(N+ceil(M*DIM*rad,J)+ceil(b,S))
+                    bound.append(ceil(bound[i]*bound[j],S))
+                    A.append([ceil(bound[i]*q+bound[j]*p,S) for p,q in zip(A[i],A[j])])
+            def D(r):
+                # Scale of RHS before division by DIV.
+                integ=DIV*(N*(N+1)//2+ceil(DIM*M*(M+1)*rad,2*J))
+                return err[r]+integ
+            d=[ceil(D(r),DIV) for r in self.outputs]
+            # Time is integrated separately. Its uncertainty need not feed back.
+            return d,[A[r] for r in self.outputs],err[self.rho]+h[self.rho],A[self.rho]
+
+    def comparison(d,A):
+        # exp majorant. w_0=d, w_{k+1}=A*w_k / ((k+2)*S*DIV).
+        w=d
+        total=[0]*DIM
+        for k in range(128):
+            b=[sum(x*y for x,y in zip(row,w)) for row in A]
+            den=(k+2)*S*DIV
+            if all(2*x<=den*y for x,y in zip(b,w)):
+                return [x+2*y for x,y in zip(total,w)]
+            total=[x+y for x,y in zip(total,w)]
+            w=[ceil(x,den) for x in b]
+            # Extra width may help the positive-vector test under severe rounding.
+            if k in (16,32,64,96):
+                w=[x+max(w)//1024+1 for x in w]
+        raise ArithmeticError("comparison")
+
+    def advance(blocks,L,B):
+        F=[[sum(v) for v in row] for row in L[:DIM]]
+        for i,X in enumerate(blocks):
+            cols=list(zip(*X))
+            blocks[i]=[[sum(x*y for x,y in zip(row,z))//J for z in cols] for row in F]
+        return [b+DIM*len(blocks) for b in B]
+    def diag(e):
+        return [[x*int(i==j) for j in range(DIM)] for i,x in enumerate(e)]
+
+    # Endpoint interval arithmetic on the S grid.
+    class I:
+        def __init__(self,a,b=None):
+            self.a=a
+            self.b=a if b is None else b
+            check(self.a<=self.b,"empty")
+        def __add__(s,t):
+            return I(s.a+t.a,s.b+t.b)
+        def __neg__(s):
+            return I(-s.b,-s.a)
+        def __sub__(s,t):
+            return s+(-t)
+        def __mul__(s,t):
+            if isinstance(t,int): return I(min(s.a*t,s.b*t),max(s.a*t,s.b*t))
+            z=(s.a*t.a,s.a*t.b,s.b*t.a,s.b*t.b)
+            return I(min(z)//S,ceil(max(z),S))
+        def __truediv__(s,t):
+            if isinstance(t,int):
+                check(t>0)
+                return I(s.a//t,ceil(s.b,t))
+            check(t.a>0,'division')
+            return s*I(S*S//t.b,ceil(S*S,t.a))
+        def root(s):
+            check(s.a>0,'strict positivity',s.a)
+            return I(isqrt(s.a*S),isqrt(s.b*S)+1)
+        def mid(s):
+            return (s.a+s.b)//2
+        def bounds(s):
+            return [s.a,s.b]
+    def dot(x,y):
+        return x[0]*y[0]+x[1]*y[1]
+    def length(x):
+        return dot(x,x).root()
+    def sqroot(x):
+        a,b=x
+        r=length(x)
+        if a.mid()>=0:
+            u=((r+a)/2).root()
+            return u,b/(u*2)
+        v=((r-a)/2).root()
+        return b/(v*2),v
+    def unpack(box,chart):
+        a,b,c=chart
+        u,v,p,q,X,Y,U,V,z,w=box
+        rho=u*u+v*v
+        x=[u*u-v*v,u*v*2]
+        y=[(u*p-v*q)*2/rho,(u*q+v*p)*2/rho]
+        # Origin and boost at the inner CM.
+        return {a:[i*b/(a+b) for i in x+y],b:[i*(-a)/(a+b) for i in x+y],c:[X,Y,U,V]}
+    def pack(cart,chart):
+        a,b,c=chart
+        A,B,C=[cart[i] for i in chart]
+        x,y,l,k=[i-j for i,j in zip(A,B)]
+        u,v=sqroot((x,y))
+        R=[k-(i*a+j*b)/(a+b) for i,j,k in zip(A,B,C)]
+        z,w=[I(S)/length([i-j for i,j in zip(C[:2],t[:2])]) for t in (A,B)]
+        h=[u,v,(u*l+v*k)/2,(u*k-v*l)/2,*R,z,w]
+        center=[i.mid() for i in h]
+        return center,[diag([i.b-i.mid() for i in h])]
+
+    def interval(y,e):
+        return [I(x-r,x+r) for x,r in zip(y,e)]
+    def horner(P,a,b,r):
+        check(0<=a<=b<=S)
+        lo=hi=0
+        for x in reversed(P):
+            lo=x+(lo*(a if lo>=0 else b)//S)
+            hi=x+ceil(hi*(b if hi>=0 else a),S)
+        return I(lo-r,hi+r)
+    FLOOR=ceil(4138*S,10**7)
+    def positive(P,r):
+        # rho=|u|^2 at all times from the squared-norm node.
+        m=P[0]-l1(P[1:])-r
+        if m>FLOOR: return m
+        todo=[(0,S)]
+        m=P[0]
+        while todo:
+            a,b=todo.pop()
+            w=horner(P,a,b,r).a
+            if w>FLOOR: m=min(m,w)
+            else:
+                mid=(a+b)//2
+                check(b-a>S>>32,'rho',w)
+                todo.extend([(a,mid),(mid,b)])
+        return m
+    def tail(box):
+        u,v,p,q,X,Y,U,V,z,w=box
+        ell=(u*q-v*p)*2
+        rho=u*u+v*v
+        R=length((X,Y))
+        dr=dot((X,Y),(U,V))/R
+        emit(final_grid=S,R=R.bounds(),radial=dr.bounds(),ell=ell.bounds(),rho=rho.bounds())
+        check(R.a*10>59*S and rho.b*5<6*S and dr.a*10>29*S and ell.b*100< -33*S,'entry')
+        B,A,vc,v0=Q(6,5),Q(59,10),Q(19,10),Q(29,10)
+        d=A-5*B/9
+        check(v0**2-24/d>vc**2 and Q(769,60)+9*vc**2/8>20/B,'bootstrap')
+        check(Q(33,100)-3*B**2/(vc*d*d)>Q(6,25),'torque')
+        check(Q(6,25)**2/18==Q(2,625),'barrier')
+
+    def certify(observer=None):
+        chart=(4,5,3)
+        start={3:(1,3),4:(-2,-1),5:(1,-1)}
+        y,blocks=pack({m:[I(i*S) for i in (*x,0,0)] for m,x in start.items()},chart)
+        G=Graph(*chart)
+        age=sw=0
+        t=I(0)
+        lower=10*S
+        for step in range(10000):
+            rad=max(norm(blocks))
+            if step%50==0: emit(i=step,cm=chart,ticks=t.bounds(),bits=rad.bit_length(),switches=sw)
+            P,L=G.series(y)
+            d,A,r0,Ar=G.defect(P,L,rad)
+            B=comparison(d,A)
+            check(max(B)<TUBE,'tube',step,t.a,rad,max(B),max(d))
+            er=r0+ceil(sum(x*y for x,y in zip(Ar,B)),S)
+            rho=P[G.rho]
+            m=positive(rho,er)
+            # Each external distance is the reciprocal of one state component.
+            for j in (8,9):
+                zmax=l1(P[j])+ceil(sum(map(l1,L[j]))*rad,J)+B[j]
+                m=min(m,S*S//zmax)
+            check(m>FLOOR,'separation',step)
+            lower=min(m,lower)
+            dt=sum(x//(n+1) for n,x in enumerate(rho))
+            if observer is not None:
+                pad=[ceil(sum(map(l1,x))*rad,J)+b for x,b in zip(L,B)]
+                observer(step,chart,t,P[:DIM],pad,rho,er)
+            t=t+I(dt-er,dt+N+er)/DIV
+            new=advance(blocks,L,B)
+            y=[sum(x) for x in P[:DIM]]
+            age+=1
+            n=age
+            while n%2==0:
+                new=[x+l1(row) for x,row in zip(new,blocks.pop())]
+                n//=2
+            blocks.append(diag(new))
+            if t.a>=61*S:
+                check(t.b<62*S and chart==(4,5,3),'end')
+                emit(steps=step+1,t=t.bounds(),lower=lower,switches=sw,rad=norm(blocks),center=y)
+                tail(interval(y,norm(blocks)))
+                return dict(steps=step+1,t=t.bounds(),lower=lower,switches=sw,rad=norm(blocks),center=y)
+            # Chart selection is a heuristic. All decisions are subsequently verified.
+            u,v,*_=y
+            if (u*u+v*v)*max(y[8:])*5>6*S**3:
+                a,b,c=chart
+                i,j=sorted((a if y[8]>=y[9] else b,c))
+                newchart=(i,j,12-i-j)
+                y,blocks=pack(unpack(interval(y,norm(blocks)),chart),newchart)
+                chart=newchart
+                G=Graph(*chart)
+                age=0
+                sw+=1
+                emit(change=step+1,chart=chart,time=t.bounds(),bits=max(norm(blocks)).bit_length())
+        raise ArithmeticError("steps")
+
+    emit(bits=BITS,N=N,M=M,div=DIV)
+    certify()
+
+
 if __name__=='__main__':
+    verify_regularized_escape()
     certify()
